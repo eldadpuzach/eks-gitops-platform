@@ -32,6 +32,12 @@ jobs:
       contents: read
       id-token: write        # OIDC token for AWS
       security-events: write # upload SARIF to the Security tab
+    env:
+      # Push and sign only on main, and only when an AWS role is set up.
+      # Without the AWS_ROLE_ARN variable, CI still builds and scans the image.
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != '' }}
+    outputs:
+      published: ${{ steps.push.outputs.ref != '' }}
 
     steps:
       # Actions are pinned to full commit SHAs: a tag can be moved, a SHA cannot.
@@ -79,7 +85,7 @@ jobs:
 
       # Only main gets AWS credentials (the IAM trust policy enforces this too).
       - name: Configure AWS credentials (OIDC)
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -87,12 +93,12 @@ jobs:
           mask-aws-account-id: true
 
       - name: Log in to ECR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
         id: ecr
         uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
 
       - name: Push image (tag = commit SHA)
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         id: push
@@ -104,13 +110,13 @@ jobs:
           echo "ref=${digest}" >> "$GITHUB_OUTPUT"
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
 
       # Keyless signing: cosign uses this job's GitHub OIDC token, so there is
       # no signing key to store or leak. The signature names this workflow on
       # main; the Kyverno policy in k8s/policies/ admits only images signed so.
       - name: Sign image (cosign keyless)
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: env.PUBLISH == 'true'
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: cosign sign --yes "$REF"
@@ -119,7 +125,7 @@ jobs:
   # deploys it. CI never talks to the cluster.
   bump-tag:
     needs: build-scan-push
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: needs.build-scan-push.outputs.published == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write # push the tag commit

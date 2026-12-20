@@ -1,0 +1,36 @@
+# Kyverno admission policy: a Pod may run an image from this project's ECR
+# repository only if CI signed it (cosign keyless, GitHub OIDC) from the ci.yml
+# workflow on main. An image built on a laptop or a fork is rejected.
+# Needs Kyverno 1.12+ in the cluster (install it with its Helm chart).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-image-signature
+  annotations:
+    policies.kyverno.io/title: Verify image signature
+    policies.kyverno.io/description: >-
+      Admit only images that the GitHub Actions ci.yml workflow on main signed.
+spec:
+  validationFailureAction: Enforce
+  webhookTimeoutSeconds: 30
+  background: false
+  rules:
+    - name: signed-by-ci-on-main
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+      verifyImages:
+        - imageReferences:
+            # Any AWS account in eu-west-1; the account ID stays out of git.
+            - "*.dkr.ecr.eu-west-1.amazonaws.com/eks-gitops-platform/app*"
+          mutateDigest: true   # pin the Pod to the verified digest
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: "https://token.actions.githubusercontent.com"
+                    subject: "https://github.com/eldadpuzach/eks-gitops-platform/.github/workflows/ci.yml@refs/heads/main"
+                    rekor:
+                      url: https://rekor.sigstore.dev

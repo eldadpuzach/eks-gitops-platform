@@ -1,5 +1,5 @@
 # Stage 1: build with a current Go toolchain (the stdlib is compiled into the binary).
-FROM golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5 AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 
 ARG VERSION=dev
 WORKDIR /src
